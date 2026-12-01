@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" fill="none">
+  <g stroke="#00d1b2" stroke-width="4" stroke-linejoin="round">
+    <path d="M32 4l26 15v26L32 60 6 45V19z"/>
+    <path d="M21 42V22l22 20V22" stroke-linecap="round"/>
+  </g>
+  <text x="74" y="40" fill="#ffffff" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="30" font-weight="900" letter-spacing="5">NEXUS</text>
+  <text x="76" y="57" fill="#00d1b2" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="5.4">GAMING ARENA</text>
+</svg>

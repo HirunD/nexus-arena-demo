@@ -1,0 +1,9 @@
+{
+  "name": "NEXUS Gaming Arena (Demo)",
+  "short_name": "NEXUS Demo",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "theme_color": "#00d1b2",
+  "background_color": "#080808",
+  "display": "standalone",
+  "start_url": "."
+}
