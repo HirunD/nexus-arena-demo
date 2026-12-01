@@ -5,7 +5,7 @@
 import { buildSeed, refreshLiveData } from "./seed";
 
 // Bump the version whenever the seed changes, so returning visitors get fresh data.
-const KEY = "nl-demo-db-v2";
+const KEY = "nl-demo-db-v3";
 
 export class Timestamp {
   constructor(ms) { this._ms = ms; }

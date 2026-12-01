@@ -65,11 +65,27 @@ const playerWeight = (uid) => {
   return 1;
 };
 
-const makeSession = (user, start, { live = false } = {}) => {
-  const station = pickWeighted(DEFAULT_STATIONS, DEFAULT_STATIONS.map((s) => STATION_WEIGHTS[s.name] || 1));
+const pickStation = () => pickWeighted(DEFAULT_STATIONS, DEFAULT_STATIONS.map((s) => STATION_WEIGHTS[s.name] || 1));
+
+// Hours left before closing, rounded down to the half hour.
+const hoursUntilClose = (start) => {
+  const close = new Date(start);
+  close.setHours(CLOSE_HOUR, 0, 0, 0);
+  return Math.floor(((close - start) / 3600000) * 2) / 2;
+};
+
+// Station bookings never overlap: one session per station at a time.
+const sessionEnd = (s) => new Date(s.startTime).getTime() + (Number(s.duration) || 0) * 3600000;
+const clashes = (state, machine, startMs, endMs) =>
+  Object.values(state.db.users).some((u) =>
+    (u.sessions || []).some((s) => s.machine === machine && new Date(s.startTime).getTime() < endMs && sessionEnd(s) > startMs),
+  );
+
+const makeSession = (user, start, { live = false, station = pickStation(), maxHours = 3 } = {}) => {
   const isRace = station.name === "Simulator" && !live && chance(0.35);
   const party = station.capacity > 1 && chance(0.45) ? 2 : 1;
-  const hours = isRace ? 0.1 : live ? pick([1, 1, 2]) : pick([0.5, 1, 1, 1, 2, 2, 3]);
+  const wanted = isRace ? 0.1 : live ? pick([1, 1, 2]) : pick([0.5, 1, 1, 1, 2, 2, 3]);
+  const hours = isRace ? 0.1 : Math.max(0.5, Math.min(wanted, maxHours));
   let amount = priceFor(station.name, party, hours, isRace);
   const member = user.isMember && new Date(user.membershipExpiry) > start;
   const original = amount;
@@ -115,8 +131,14 @@ const fillHistory = (state, from, to) => {
         return !(lapsedDays && start.getTime() > nowMs - lapsedDays * 86400000);
       });
       if (!eligible.length) continue;
+      const maxHours = hoursUntilClose(start);
+      if (maxHours < 0.5) continue;
       const u = pickWeighted(eligible, eligible.map((x) => playerWeight(x.uid)));
-      u.sessions.push(makeSession(u, start));
+      // Try a few stations; skip the visit if they're all taken then.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const s = makeSession(u, start, { station: pickStation(), maxHours });
+        if (!clashes(state, s.machine, start.getTime(), sessionEnd(s))) { u.sessions.push(s); break; }
+      }
     }
     // A few 15-minute walk-ins a day
     for (let i = 0; i < rand(4); i++) {
@@ -244,14 +266,16 @@ export const refreshLiveData = (state) => {
       if (now >= start && now < end) busy.add(s.machine);
     }),
   );
-  const free = DEFAULT_STATIONS.filter((s) => !busy.has(s.name));
-  const want = Math.max(0, 2 - busy.size);
-  free.sort(() => Math.random() - 0.5).slice(0, want).forEach((station) => {
+  // Only fake "playing now" while the venue is actually open.
+  const hourNow = now.getHours() + now.getMinutes() / 60;
+  const open = hourNow >= OPEN_HOUR && hourNow < CLOSE_HOUR - 0.25;
+  const want = open ? Math.max(0, 2 - busy.size) : 0;
+  DEFAULT_STATIONS.filter((s) => !busy.has(s.name)).sort(() => Math.random() - 0.5).slice(0, want).forEach((station) => {
     const u = pick(users.filter((x) => x.uid !== "demo_player_kavindu"));
     const start = new Date(now.getTime() - (5 + rand(35)) * 60000);
-    const s = makeSession(u, start, { live: true });
-    s.machine = station.name;
-    if (station.capacity < 2 && s.numberOfPeople > 1) { s.numberOfPeople = 1; s.players = u.fullName; }
+    const maxHours = Math.max(0.5, hoursUntilClose(start));
+    const s = makeSession(u, start, { live: true, station, maxHours });
+    if (clashes(state, s.machine, start.getTime(), sessionEnd(s))) return;
     u.sessions.push(s);
   });
 

@@ -1,363 +1,383 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { auth, db } from "../../firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, onSnapshot, collection, query, where } from "firebase/firestore";
 import QRCode from "react-qr-code";
 import { Link } from "react-router-dom";
 import useVenueConfig from "../../hooks/useVenueConfig";
-import { HOURS_LABEL, isOpenNow } from "../../config/hours";
+import { CLOSE_HOUR, OPEN_HOUR, isOpenNow } from "../../config/hours";
+import { DAY_LABELS } from "../../config/offers";
+import { VENUE_NAME, WHATSAPP_NUMBER } from "../../config/venue";
 import PriceCalculator from "./PriceCalculator";
 import GalleryStrip from "./GalleryStrip";
 import ForcePasswordChange from "../../components/ForcePasswordChange";
+import "./home.css";
 
-import { WHATSAPP_NUMBER } from "../../config/venue";
-// Real weekly headcount is shown as-is once it grows past this — below it we
+// Real weekly headcount is shown as-is once it grows past this. Below it we
 // show this floor instead, so a quiet week doesn't read as "nobody comes here".
 const MIN_DISPLAYED_WEEKLY_PLAYERS = 10;
+const RACE = "Spa - GT3";
 
-const customStyles = `
-  body { background-color: #080808; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
-  .scroll-container { min-height: 100vh; padding: 20px 15px; width: 100%; display: block; }
-  .logo-wrapper { display: flex; align-items: center; justify-content: center; margin-bottom: 25px; width: 100%; }
-  .logo-img { max-height: 60px; max-width: 200px; width: auto; height: auto; object-fit: contain; }
-  
-  /* Member & Interface Containers - Fixed Width for Consistency */
-  .member-card, .interface-box, .stat-grid, .reward-banner {
-    width: 100%;
-    max-width: 450px;
-    margin-left: auto;
-    margin-right: auto;
-  }
+const BASE = import.meta.env.BASE_URL;
+const avatarSrc = (file) => `${BASE}avatars/${file || "1.png"}`;
+const timeLabel = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const hourText = (h) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+const wa = (text) => `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+const stationIcon = (name) => (/sim/i.test(name) ? "fa-flag-checkered" : "fa-gamepad");
 
-  /* Member Specific Styling */
-  .member-card { 
-    background: linear-gradient(145deg, #1a1a1a 0%, #000000 100%); 
-    border: 2px solid #d4af37; 
-    border-radius: 24px; 
-    padding: 25px; 
-    position: relative; 
-    overflow: hidden;
-    box-shadow: 0 10px 30px rgba(212, 175, 55, 0.15);
+// "20% off · Mon–Thu · 12–3 PM" from an offer's conditions.
+const describeOffer = (o) => {
+  const deal = o.kind === "percent" ? `${o.value}% off` : o.kind === "amount" ? `Rs. ${o.value} off` : `Rs. ${o.value} flat`;
+  const parts = [deal];
+  if (o.durations?.length) parts.push(o.durations.map((h) => (h === 0.5 ? "30 min" : `${h} hour`)).join(" / "));
+  if (o.partySize === 1) parts.push("solo");
+  if (o.partySize === 2) parts.push("2 players");
+  const days = [...(o.days || [])].sort();
+  if (days.length && days.length < 7) {
+    const consecutive = days.every((d, i) => i === 0 || d === days[i - 1] + 1);
+    parts.push(consecutive && days.length > 2 ? `${DAY_LABELS[days[0]]}–${DAY_LABELS[days[days.length - 1]]}` : days.map((d) => DAY_LABELS[d]).join(", "));
   }
-  .member-badge {
-    position: absolute;
-    top: 5px;
-    right: -35px;
-    background: #d4af37;
-    color: #000;
-    padding: 5px 40px;
-    transform: rotate(45deg);
-    font-weight: 900;
-    font-size: 10px;
-    letter-spacing: 1px;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+  if (o.startTime || o.endTime) {
+    const h = (t, fallback) => (t ? hourText(Number(t.split(":")[0])) : fallback);
+    parts.push(`${h(o.startTime, "open")}–${h(o.endTime, "close")}`);
   }
-  .member-text {
-    color: #d4af37 !important;
-    text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
-  }
-
-  .reward-banner { background: linear-gradient(145deg, #00d1b2 0%, #006b5a 100%); border-radius: 24px; padding: 25px 20px; text-align: center; margin-bottom: 20px; box-shadow: 0 15px 30px rgba(0, 209, 178, 0.2); border: 1px solid rgba(255, 255, 255, 0.1); }
-  .claim-btn { display: inline-block; background: #fff; color: #006b5a; padding: 12px 25px; border-radius: 50px; text-decoration: none; font-weight: 900; font-size: 14px; text-transform: uppercase; animation: pulse 2s infinite; }
-  .interface-box { background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; margin-bottom: 12px; padding: 20px; box-sizing: border-box; }
-  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
-  .stat-box { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; padding: 15px; text-align: center; }
-  .live-pulse { width: 8px; height: 8px; background: #00d1b2; border-radius: 50%; display: inline-block; margin-right: 8px; box-shadow: 0 0 8px #00d1b2; animation: pulse 1.5s infinite; }
-  
-  @keyframes pulse { 0% { transform: scale(0.95); opacity: 0.7; } 70% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(0.95); opacity: 0.7; } }
-  .schedule-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
-  .reward-banner h2 { font-size: 1.4rem; font-weight: 900; margin-bottom: 8px; }
-  .reward-banner p { margin-bottom: 16px; line-height: 1.6; }
-  .live-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .live-row-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .live-row-name p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 360px) { .interface-box { padding: 16px; } .member-card { padding: 20px; } }
-`;
+  if (o.stations?.length) parts.push(o.stations.join(", "));
+  return parts.join(" · ");
+};
 
 const HomePage = () => {
-    const [user, setUser] = useState(null);
-    const [userData, setUserData] = useState(null);
-    const [livePlayers, setLivePlayers] = useState([]);
-    const [upcomingReservations, setUpcomingReservations] = useState([]);
-    const [weeklyPlayerCount, setWeeklyPlayerCount] = useState(0);
-    const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] = useState(null);
+  const [userData, setUserData] = useState(null);
+  const [players, setPlayers] = useState([]);
+  const [upcomingReservations, setUpcomingReservations] = useState([]);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [showPass, setShowPass] = useState(false);
+  const [bookStation, setBookStation] = useState("");
+  const [now, setNow] = useState(() => new Date());
 
-    const { activeStations: STATIONS } = useVenueConfig();
-    const TOTAL_STATIONS = STATIONS.length;
+  const { activeStations: STATIONS, offers, rates } = useVenueConfig();
 
-    useEffect(() => {
-        const unsubscribeAuth = onAuthStateChanged(auth, (u) => {
-            setUser(u);
-            setAuthLoading(false);
-        });
-        return () => unsubscribeAuth();
-    }, []);
+  useEffect(() => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthLoading(false);
+    });
+    const tick = setInterval(() => setNow(new Date()), 30000);
+    return () => { unsubscribeAuth(); clearInterval(tick); };
+  }, []);
 
-    useEffect(() => {
-        const unsubGlobal = onSnapshot(collection(db, "users"), (snapshot) => {
-            let activeSessions = [];
-            let weeklyHeadcount = 0;
-            const now = new Date();
-            const weekAgo = new Date(now.getTime() - 7 * 24 * 3600000);
+  useEffect(() => {
+    const unsubGlobal = onSnapshot(collection(db, "users"), (snapshot) => {
+      setPlayers(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    // Today onward, so the station cards and the planner's per-date clash
+    // check share one live list.
+    const today = new Date().toISOString().split("T")[0];
+    const qRes = query(collection(db, "reservations"), where("date", ">=", today));
+    const unsubRes = onSnapshot(qRes, (snap) => {
+      const list = [];
+      snap.forEach((d) => list.push(d.data()));
+      setUpcomingReservations(list.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime)));
+    });
+    const unsubUser = user
+      ? onSnapshot(doc(db, "users", user.uid), (docSnap) => {
+          if (docSnap.exists()) setUserData(docSnap.data());
+        })
+      : () => {};
+    return () => { unsubGlobal(); unsubRes(); unsubUser(); };
+  }, [user]);
 
-            snapshot.forEach((userDoc) => {
-                const data = userDoc.data();
-                if (data.sessions) {
-                    data.sessions.forEach(s => {
-                        const start = new Date(s.startTime);
-                        const durationHrs = parseFloat(s.duration) || 0;
-                        const end = new Date(start.getTime() + (durationHrs * 3600000));
+  // Live sessions (one per station), weekly headcount and lap records.
+  const { livePlayers, weeklyPlayerCount, podium } = useMemo(() => {
+    const live = [];
+    let weekly = 0;
+    const weekAgo = now.getTime() - 7 * 24 * 3600000;
+    const laps = [];
+    players.forEach((p) => {
+      (p.sessions || []).forEach((s) => {
+        const start = new Date(s.startTime);
+        const end = new Date(start.getTime() + (parseFloat(s.duration) || 0) * 3600000);
+        if (now >= start && now < end) {
+          live.push({
+            name: (s.players || p.fullName || "Guest").split(" ")[0],
+            withFriend: (s.numberOfPeople || 1) > 1,
+            machine: s.machine,
+            avatar: p.avatar,
+            start,
+            end,
+            timeLeft: Math.max(1, Math.round((end - now) / 60000)),
+            endsAt: timeLabel(end),
+          });
+        }
+        if (start.getTime() >= weekAgo && start <= now) weekly += s.numberOfPeople || 1;
+      });
+      const best = (p.laps || []).filter((l) => l.raceName === RACE).sort((a, b) => a.timeMs - b.timeMs)[0];
+      if (best && p.fullName) laps.push({ name: p.fullName, avatar: p.avatar, time: best.timeStr, ms: best.timeMs });
+    });
+    // If two records ever overlap on a station, show the one ending last.
+    const byStation = {};
+    live.forEach((l) => { if (!byStation[l.machine] || l.end > byStation[l.machine].end) byStation[l.machine] = l; });
+    return {
+      livePlayers: Object.values(byStation).sort((a, b) => a.timeLeft - b.timeLeft),
+      weeklyPlayerCount: weekly,
+      podium: laps.sort((a, b) => a.ms - b.ms).slice(0, 3),
+    };
+  }, [players, now]);
 
-                        if (now >= start && now < end) {
-                            const diffMs = end - now;
-                            const diffMins = Math.round(diffMs / 60000);
-                            activeSessions.push({
-                                name: (s.players || data.fullName).split(' ')[0],
-                                machine: s.machine,
-                                avatar: data.avatar,
-                                timeLeft: diffMins,
-                                endsAt: end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                            });
-                        }
+  const open = isOpenNow(now);
+  const today = new Date().toISOString().split("T")[0];
+  const todaysBookings = upcomingReservations.filter((r) => r.date === today);
+  const freeCount = STATIONS.filter((s) => !livePlayers.some((p) => p.machine === s.name)).length;
+  const playingNow = livePlayers.reduce((n, p) => n + (p.withFriend ? 2 : 1), 0);
+  const publicOffers = offers.filter((o) => o.active && o.value > 0 && o.audience !== "members");
+  const isMember = userData?.isMember && userData?.membershipExpiry && new Date(userData.membershipExpiry) > now;
 
-                        if (start >= weekAgo && start <= now) {
-                            weeklyHeadcount += s.numberOfPeople || 1;
-                        }
-                    });
-                }
-            });
-            setLivePlayers(activeSessions.sort((a, b) => a.timeLeft - b.timeLeft));
-            setWeeklyPlayerCount(weeklyHeadcount);
-        });
+  const goBook = (stationName) => {
+    if (stationName) setBookStation(stationName);
+    document.getElementById("book")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
-        // Today onward, so both "Today's Bookings" and the price calculator's
-        // per-date conflict check can be derived from one live list.
-        const today = new Date().toISOString().split('T')[0];
-        const qRes = query(collection(db, "reservations"), where("date", ">=", today));
-        const unsubRes = onSnapshot(qRes, (snap) => {
-            const list = [];
-            snap.forEach(d => list.push(d.data()));
-            setUpcomingReservations(list.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime)));
-        });
+  if (authLoading) return <div className="hp-loading"><i className="fas fa-circle-notch fa-spin"></i></div>;
 
-        const unsubUser = user
-            ? onSnapshot(doc(db, "users", user.uid), (docSnap) => {
-                if (docSnap.exists()) setUserData(docSnap.data());
-            })
-            : () => {};
-        return () => { unsubGlobal(); unsubRes(); unsubUser(); };
-    }, [user]);
+  return (
+    <div className="hp">
+      {user && userData?.mustChangePassword && <ForcePasswordChange />}
 
-    if (authLoading) return <div className="has-text-centered py-6"><i className="fas fa-circle-notch fa-spin has-text-primary"></i></div>;
+      {/* HERO */}
+      <header className="hp-hero">
+        <div className="hp-hero-glow" aria-hidden="true"></div>
+        <div className="hp-wrap">
+          <p className={`hp-status ${open ? "is-open" : "is-closed"}`}>
+            <span className="hp-dot"></span>
+            {open ? `Open now · until ${hourText(CLOSE_HOUR)}` : `Closed · opens ${hourText(OPEN_HOUR)}`}
+          </p>
+          <h1 className="hp-title">
+            Race. Play.<br /><span>Respawn.</span>
+          </h1>
+          <p className="hp-lede">
+            A racing simulator and PlayStation stations at {VENUE_NAME}. Walk in, or book ahead in a minute.
+          </p>
 
-    return (
-        <div className="scroll-container">
-            <style>{customStyles}</style>
-            {user && userData?.mustChangePassword && <ForcePasswordChange />}
-            <div className="logo-wrapper"><img src={`${import.meta.env.BASE_URL}logo.svg`} alt="Logo" className="logo-img" /></div>
-
-            <p className="has-text-centered is-size-7 has-text-grey mb-4">
-                <span className={isOpenNow() ? "has-text-success" : "has-text-danger"} style={{ fontWeight: 700 }}>
-                    {isOpenNow() ? "● Open Now" : "● Closed"}
-                </span>
-                <span className="ml-2">{HOURS_LABEL} · Daily</span>
-            </p>
-
-            <div
-                className="interface-box has-text-centered mb-3"
-                style={{ background: 'linear-gradient(145deg, #1a1a1a 0%, #000 100%)', border: '1px solid #00d1b2' }}
-            >
-                <p className="title is-3 has-text-primary mb-0">
-                    {Math.max(weeklyPlayerCount, MIN_DISPLAYED_WEEKLY_PLAYERS)}+
-                </p>
-                <p className="is-size-7 has-text-grey-light is-uppercase" style={{ letterSpacing: '1px' }}>
-                    Players This Week
-                </p>
-            </div>
-
-            {!user && (
-                <div className="reward-banner">
-                    <h2>READY TO RACE?</h2>
-                    <p>Sign up now to track your <span style={{ background: "#fff", color: "#006b5a", padding: "2px 8px", borderRadius: "5px", fontWeight: "800" }}>BEST LAPS</span> and more!</p>
-                    <Link to="/signup" className="claim-btn">CREATE PLAYER ID</Link>
-                </div>
+          <div className="hp-stats">
+            {open ? (
+              <div>
+                <b className="is-good">{freeCount}<small>/{STATIONS.length}</small></b>
+                <span>free now</span>
+              </div>
+            ) : (
+              <div>
+                <b>{STATIONS.length}</b>
+                <span>stations</span>
+              </div>
             )}
-
-            {/* USER PROFILE / MEMBER STATUS CARD */}
-            {user && (() => {
-                // RUNTIME VERIFICATION AGAINST ISO DATE STRING TIMESTAMP
-                const isMembershipActive = userData?.isMember && userData?.membershipExpiry && new Date(userData.membershipExpiry) > new Date();
-
-                return (
-                    <Link to="/blast" style={{ textDecoration: 'none', display: 'block' }}>
-                        <div className={isMembershipActive ? "member-card mb-3" : "interface-box mb-3"}>
-                            {isMembershipActive && <div className="member-badge">PRO MEMBER</div>}
-                            
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
-                                <div>
-                                    <p className={`${isMembershipActive ? 'has-text-grey-light' : 'has-text-grey'} is-size-7 is-uppercase mb-0`}>
-                                        {isMembershipActive ? '👑 Elite Member' : 'Gamer Profile'}
-                                    </p>
-                                    <h1 className={`title is-4 mb-0 ${isMembershipActive ? 'member-text' : 'has-text-white'}`}>
-                                        {userData?.fullName?.split(' ')[0] || 'Player'}
-                                    </h1>
-                                    <div className="mt-1">
-                                        <span className={`is-size-7 ${isMembershipActive ? 'has-text-white' : 'has-text-primary'}`}>
-                                            {userData?.totalHours || 0} Hours Driven
-                                        </span>
-                                        {isMembershipActive && (
-                                            <span className="ml-2 tag is-dark is-small" style={{ color: '#d4af37', borderColor: '#d4af37', border: '1px solid' }}>
-                                                50% OFF ACTIVE
-                                            </span>
-                                        )}
-                                    </div>
-                                    {userData?.membershipExpiry && (
-                                        <p className="is-size-7 mt-2 has-text-grey mb-0">
-                                            {isMembershipActive ? 'Expires: ' : 'Membership Expired: '}
-                                            {new Date(userData.membershipExpiry).toLocaleDateString()}
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                                    <div style={{ position: 'relative' }}>
-                                        <img 
-                                            className="is-rounded" 
-                                            src={userData?.avatar ? `${import.meta.env.BASE_URL}avatars/${userData.avatar}` : `${import.meta.env.BASE_URL}avatars/1.png`} 
-                                            style={{ 
-                                                border: isMembershipActive ? '3px solid #d4af37' : '2px solid #00d1b2', 
-                                                height: '64px', width: '64px', 
-                                                objectFit: 'cover', borderRadius: '50%' 
-                                            }} 
-                                            alt="profile" 
-                                        />
-                                    </div>
-                                    <span className="is-size-7 has-text-primary" style={{ fontWeight: 'bold' }}>VIEW STATS</span>
-                                </div>
-                            </div>
-                        </div>
-                    </Link>
-                );
-            })()}
-
-            <div className="stat-grid">
-                <div className="stat-box">
-                    <p className="is-size-7 has-text-grey-light mb-1">AVAILABLE</p>
-                    <p className="is-size-3 has-text-weight-bold has-text-success">{Math.max(0, TOTAL_STATIONS - livePlayers.length)}</p>
-                </div>
-                <div className="stat-box">
-                    <p className="is-size-7 has-text-grey-light mb-1">LIVE NOW</p>
-                    <p className="is-size-3 has-text-weight-bold has-text-white">{livePlayers.length}</p>
-                </div>
+            <div>
+              <b>{playingNow}</b>
+              <span>playing now</span>
             </div>
-
-            <div className="interface-box">
-                <p className="is-size-7 has-text-grey is-uppercase mb-3">Station Status</p>
-                {STATIONS.map((s) => {
-                    const busy = livePlayers.find((p) => p.machine === s.name);
-                    const notifyMsg = `Hi! Let me know when ${s.name} is free${busy ? ` (currently busy till ${busy.endsAt})` : ""}.`;
-                    const notifyLink = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(notifyMsg)}`;
-                    return (
-                        <div key={s.name} className="schedule-row">
-                            <span className="is-size-7 has-text-white">{s.name}</span>
-                            {busy ? (
-                                <>
-                                    <span className="is-size-7 has-text-danger">Busy till {busy.endsAt}</span>
-                                    <a href={notifyLink} target="_blank" rel="noreferrer" className="is-size-7 has-text-primary" style={{ fontWeight: 700 }}>
-                                        Notify Me
-                                    </a>
-                                </>
-                            ) : (
-                                <span className="is-size-7 has-text-success">Free</span>
-                            )}
-                        </div>
-                    );
-                })}
+            <div>
+              <b>{Math.max(weeklyPlayerCount, MIN_DISPLAYED_WEEKLY_PLAYERS)}+</b>
+              <span>this week</span>
             </div>
+          </div>
 
-            <div className="interface-box">
-                <p className="is-size-7 has-text-grey is-uppercase mb-3"><span className="live-pulse"></span>Live Sessions</p>
-                {livePlayers.length > 0 ? (
-                    livePlayers.map((player, i) => (
-                        <div key={i} className="live-row mb-3">
-                            <div className="live-row-name">
-                                <img src={`${import.meta.env.BASE_URL}avatars/${player.avatar || '1.png'}`} style={{ width: '24px', height: '24px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} alt="" />
-                                <p className="is-size-7 has-text-white">
-                                    <b>{player.name}</b> <span className="has-text-grey">on</span> <span className="has-text-primary">{player.machine}</span>
-                                </p>
-                            </div>
-                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                <p className="is-size-7 has-text-weight-bold has-text-primary" style={{ margin: 0 }}>{player.timeLeft}m left</p>
-                                <span style={{ fontSize: '10px', color: '#888' }}>Ends {player.endsAt}</span>
-                            </div>
-                        </div>
-                    ))
-                ) : (
-                    <p className="is-size-7 has-text-grey-light is-italic">No players currently live.</p>
-                )}
-            </div>
-
-            <PriceCalculator livePlayers={livePlayers} reservations={upcomingReservations} />
-
-            <GalleryStrip />
-
-            {(() => {
-                const today = new Date().toISOString().split('T')[0];
-                const todaysReservations = upcomingReservations.filter((r) => r.date === today);
-                return (
-                    <div className="interface-box">
-                        <p className="is-size-7 has-text-grey is-uppercase mb-3">Today's Bookings</p>
-                        {todaysReservations.length > 0 ? (
-                            todaysReservations.map((res, i) => (
-                                <div key={i} className="schedule-row">
-                                    <span className="time-tag is-size-7" style={{ color: '#00d1b2' }}>{res.startTime}</span>
-                                    <span className="has-text-grey-light is-size-7">{res.machine}</span>
-                                    <span className="has-text-grey is-size-7">Reserved</span>
-                                </div>
-                            ))
-                        ) : (
-                            <p className="is-size-7 has-text-grey">Stations available for walk-in.</p>
-                        )}
-                    </div>
-                );
-            })()}
-
-            {user && (
-                <div className="interface-box has-text-centered">
-                    <p className="is-size-7 has-text-grey is-uppercase mb-3">Check-in Pass</p>
-                    <div style={{ background: 'white', padding: '10px', display: 'inline-block', borderRadius: '12px' }}>
-                        <QRCode value={JSON.stringify({ uid: user.uid })} size={120} />
-                    </div>
-                </div>
+          <div className="hp-ctas">
+            <button className="hp-btn is-primary" onClick={() => goBook()}>
+              <i className="fas fa-calendar-check"></i> Book a station
+            </button>
+            {user ? (
+              <button className="hp-btn is-ghost" onClick={() => setShowPass(true)}>
+                <i className="fas fa-qrcode"></i> Check-in pass
+              </button>
+            ) : (
+              <Link to="/signup" className="hp-btn is-ghost">
+                <i className="fas fa-id-card"></i> Get a Player ID
+              </Link>
             )}
-
-            <div className="interface-box" style={{ background: 'linear-gradient(145deg, #25D366 0%, #128C7E 100%)', border: 'none', textAlign: 'center' }}>
-                <p className="is-size-7 is-uppercase has-text-weight-bold" style={{ color: 'rgba(255,255,255,0.9)', marginBottom: '5px' }}>Instant Reservation</p>
-                <h3 className="title is-5 has-text-white mb-3">Book Your Session</h3>
-                <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                    <a href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noreferrer" className="button is-white is-small is-rounded has-text-weight-bold" style={{ color: '#128C7E' }}>
-                        <span>WHATSAPP</span>
-                    </a>
-                    <a href={`tel:+${WHATSAPP_NUMBER}`} className="button is-white is-outlined is-small is-rounded has-text-weight-bold">
-                        <span>CALL NOW</span>
-                    </a>
-                </div>
-            </div>
-
-            {!user && (
-                <div className="has-text-centered mt-4">
-                    <Link to="/login" className="button is-primary is-outlined is-small is-rounded px-5">LOGIN TO START</Link>
-                </div>
-            )}
-
-            {user && (
-                <div className="has-text-centered mt-4">
-                    <button onClick={() => signOut(auth)} className="button is-ghost is-small has-text-grey">Log Out</button>
-                </div>
-            )}
-            
+          </div>
         </div>
-    );
+      </header>
+
+      <main className="hp-wrap hp-main">
+        {/* PLAYER CARD */}
+        {user && (
+          <section className={`hp-player ${isMember ? "is-member" : ""}`}>
+            <Link to="/blast" className="hp-player-main">
+              <img src={avatarSrc(userData?.avatar)} alt="" className="hp-player-avatar" />
+              <div className="hp-player-text">
+                <p className="hp-eyebrow">{isMember ? "👑 Pro member" : "Player profile"}</p>
+                <h2>{userData?.fullName?.split(" ")[0] || "Player"}</h2>
+                <p className="hp-player-meta">
+                  {userData?.totalHours || 0} hours played
+                  {isMember && <span className="hp-chip is-gold">{rates.memberDiscount}% off</span>}
+                </p>
+                {userData?.membershipExpiry && (
+                  <p className="hp-player-sub">
+                    {isMember ? "Membership until " : "Membership ended "}
+                    {new Date(userData.membershipExpiry).toLocaleDateString([], { day: "numeric", month: "short" })}
+                  </p>
+                )}
+              </div>
+              <i className="fas fa-chevron-right hp-player-arrow"></i>
+            </Link>
+            <button className="hp-pass-btn" onClick={() => setShowPass(true)}>
+              <i className="fas fa-qrcode"></i>
+              <span>Check-in pass</span>
+            </button>
+          </section>
+        )}
+
+        {!user && (
+          <section className="hp-join">
+            <div>
+              <h2>Track your best laps</h2>
+              <p>Get a free Player ID: check in with a QR code, see your hours and climb the leaderboard.</p>
+            </div>
+            <Link to="/signup" className="hp-btn is-light">Create Player ID</Link>
+          </section>
+        )}
+
+        {/* LIVE FLOOR */}
+        <section className="hp-section">
+          <div className="hp-section-head">
+            <h2><span className="hp-live-dot"></span>Right now</h2>
+            <span className="hp-muted">{open ? `Updated ${timeLabel(now)}` : "Venue closed"}</span>
+          </div>
+          <div className="hp-stations">
+            {STATIONS.map((s) => {
+              const busy = livePlayers.find((p) => p.machine === s.name);
+              const next = todaysBookings.find((r) => r.machine === s.name && r.startTime >= `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+              const pct = busy ? Math.min(100, Math.max(4, ((now - busy.start) / (busy.end - busy.start)) * 100)) : 0;
+              return (
+                <article key={s.name} className={`hp-station ${busy ? "is-busy" : "is-free"}`}>
+                  <div className="hp-station-top">
+                    <span className="hp-station-icon"><i className={`fas ${stationIcon(s.name)}`}></i></span>
+                    <span className={`hp-chip ${busy ? "is-busy" : open ? "is-free" : ""}`}>{busy ? "In use" : open ? "Free" : "Closed"}</span>
+                  </div>
+                  <h3>{s.name}</h3>
+                  <p className="hp-station-cap">{s.capacity > 1 ? `Up to ${s.capacity} players` : "Solo"}</p>
+                  {busy ? (
+                    <>
+                      <div className="hp-station-player">
+                        <img src={avatarSrc(busy.avatar)} alt="" />
+                        <span>{busy.name}{busy.withFriend ? " +1" : ""}</span>
+                      </div>
+                      <div className="hp-progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${s.name} session progress`}>
+                        <span style={{ width: `${pct}%` }}></span>
+                      </div>
+                      <p className="hp-station-when">Free at <b>{busy.endsAt}</b> · {busy.timeLeft}m</p>
+                      <a className="hp-station-action" href={wa(`Hi! Let me know when ${s.name} is free (busy till ${busy.endsAt}).`)} target="_blank" rel="noreferrer">
+                        <i className="far fa-bell"></i> Notify me
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      <p className="hp-station-when">{next ? <>Booked at <b>{next.startTime}</b></> : open ? "No bookings for the rest of today" : `Opens ${hourText(OPEN_HOUR)}`}</p>
+                      <button className="hp-station-action is-primary" onClick={() => goBook(s.name)}>
+                        {open ? "Play now" : "Book ahead"} <i className="fas fa-arrow-right"></i>
+                      </button>
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* BOOKING / PRICES */}
+        <section className="hp-section" id="book">
+          <PriceCalculator
+            livePlayers={livePlayers}
+            reservations={upcomingReservations}
+            station={bookStation}
+            onStationChange={setBookStation}
+          />
+        </section>
+
+        {/* OFFERS */}
+        {publicOffers.length > 0 && (
+          <section className="hp-section">
+            <div className="hp-section-head"><h2>Deals</h2></div>
+            <div className="hp-offers">
+              {publicOffers.map((o) => (
+                <article key={o.id} className="hp-offer">
+                  <i className="fas fa-tag"></i>
+                  <div>
+                    <h3>{o.label}</h3>
+                    <p>{describeOffer(o)}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* MEMBERSHIP */}
+        {!isMember && rates.memberDiscount > 0 && (
+          <section className="hp-member">
+            <p className="hp-eyebrow">👑 Membership</p>
+            <h2>{rates.memberDiscount}% off every session</h2>
+            <p>Rs. {rates.membershipFee.toLocaleString()} for {rates.membershipDays} days. Pays for itself in about {Math.max(1, Math.ceil(rates.membershipFee / (rates.hourlySolo * rates.memberDiscount / 100)))} hours of play.</p>
+            <a className="hp-btn is-gold" href={wa(`Hi! I'd like to become a ${VENUE_NAME} member.`)} target="_blank" rel="noreferrer">Join at the desk or on WhatsApp</a>
+          </section>
+        )}
+
+        {/* LAP RECORDS */}
+        {podium.length > 0 && (
+          <section className="hp-section">
+            <div className="hp-section-head">
+              <h2><i className="fas fa-flag-checkered"></i> Lap records</h2>
+              <Link to="/leaderboard" className="hp-link">Full board <i className="fas fa-arrow-right"></i></Link>
+            </div>
+            <ol className="hp-podium">
+              {podium.map((p, i) => (
+                <li key={p.name}>
+                  <span className={`hp-rank is-${i + 1}`}>{i + 1}</span>
+                  <img src={avatarSrc(p.avatar)} alt="" />
+                  <span className="hp-podium-name">{p.name}</span>
+                  <b>{p.time}</b>
+                </li>
+              ))}
+            </ol>
+            <p className="hp-muted hp-podium-note">Spa · GT3 on the racing sim. Beat a time and it's on the board.</p>
+          </section>
+        )}
+
+        <GalleryStrip />
+
+        {/* CONTACT */}
+        <section className="hp-contact">
+          <h2>Questions? Message us.</h2>
+          <p>Open daily {hourText(OPEN_HOUR)} – {hourText(CLOSE_HOUR)}</p>
+          <div className="hp-contact-btns">
+            <a className="hp-btn is-wa" href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noreferrer"><i className="fab fa-whatsapp"></i> WhatsApp</a>
+            <a className="hp-btn is-ghost" href={`tel:+${WHATSAPP_NUMBER}`}><i className="fas fa-phone"></i> Call</a>
+          </div>
+        </section>
+
+        <div className="hp-account">
+          {user ? (
+            <button onClick={() => signOut(auth)} className="hp-link-btn">Log out</button>
+          ) : (
+            <span>Already have a Player ID? <Link to="/login" className="hp-link">Log in</Link></span>
+          )}
+        </div>
+      </main>
+
+      {/* CHECK-IN PASS SHEET */}
+      {showPass && user && (
+        <div className="hp-sheet-scrim" onClick={() => setShowPass(false)}>
+          <div className="hp-sheet" role="dialog" aria-modal="true" aria-label="Check-in pass" onClick={(e) => e.stopPropagation()}>
+            <div className="hp-sheet-grip" aria-hidden="true"></div>
+            <p className="hp-eyebrow">Check-in pass</p>
+            <h2>{userData?.fullName || "Player"}</h2>
+            <p className="hp-muted">Show this at the front desk.</p>
+            <div className="hp-qr"><QRCode value={JSON.stringify({ uid: user.uid })} size={200} /></div>
+            <button className="hp-btn is-ghost" onClick={() => setShowPass(false)}>Done</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default HomePage;

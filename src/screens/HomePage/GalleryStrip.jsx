@@ -43,25 +43,14 @@ const GalleryStrip = () => {
   if (images.length === 0) return null;
 
   return (
-    <div className="interface-box">
-      <p className="is-size-7 has-text-grey is-uppercase mb-3">Inside NEXUS</p>
-      <div style={{ display: "flex", gap: "8px", overflowX: "auto", paddingBottom: "4px" }}>
+    <section className="hp-section">
+      <div className="hp-section-head"><h2>Inside NEXUS</h2></div>
+      <div className="hp-gallery">
         {images.map((src) => (
-          <img
-            key={src}
-            src={src}
-            alt="Inside NEXUS"
-            style={{
-              height: "110px",
-              width: "150px",
-              objectFit: "cover",
-              borderRadius: "14px",
-              flexShrink: 0,
-            }}
-          />
+          <img key={src} src={src} alt="Inside NEXUS" loading="lazy" />
         ))}
       </div>
-    </div>
+    </section>
   );
 };
 
