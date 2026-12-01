@@ -1,0 +1,82 @@
+:root {
+    --nav-height: 65px;
+}
+
+/* Container for the preloader */
+.preloader {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100vh;
+    background: #050505; /* Black background to match your theme */
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+    transition: opacity 0.6s ease;
+}
+
+/* Adjust the GIF size */
+.preloader img {
+    max-width: 250px;
+    height: auto;
+}
+
+/* Class to fade out the preloader */
+.fade-out {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Main content starts hidden */
+.app-content {
+    opacity: 0;
+    transition: opacity 1s ease-in-out;
+}
+
+/* Fade in the site once preloader is gone */
+.content-visible {
+    opacity: 1;
+}
+
+/* Force the browser background to be black immediately */
+html, body {
+    background-color: #050505 !important;
+    margin: 0;
+    padding: 0;
+    color: white;
+    overflow-x: clip; /* no sideways page wobble on phones */
+}
+
+/* Ensure the root div also stays black, and clear the fixed navbar */
+#root {
+    background-color: #050505;
+    min-height: 100vh;
+    padding-top: var(--nav-height);
+}
+
+/* Full-height pages should fill the space under the navbar, not overflow it */
+.hero.is-fullheight {
+    min-height: calc(100vh - var(--nav-height));
+}
+
+/* Bulma buttons never wrap, so long labels ("Double — Rs. 500/hr") spill
+   out of narrow columns on phones. Opt-in class lets them wrap instead. */
+.button.is-wrap {
+    white-space: normal;
+    height: auto;
+    min-height: 2.5em;
+    line-height: 1.2;
+}
+.button.is-small.is-wrap {
+    min-height: 2.25em;
+}
+
+/* Tags are nowrap too; this lets long tag text wrap on small screens */
+.tag.is-wrap {
+    white-space: normal;
+    height: auto;
+    text-align: center;
+}
+

@@ -1,0 +1,236 @@
+:root {
+    --demo-bar-height: 52px;
+}
+
+body.has-demo-bar #root {
+    padding-bottom: calc(var(--demo-bar-height) + env(safe-area-inset-bottom));
+}
+
+.demo-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.demo-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10001;
+    font-family: Inter, "Segoe UI", system-ui, sans-serif;
+    color: #fff;
+}
+
+.demo-strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--demo-bar-height);
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(10, 10, 10, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid rgba(0, 209, 178, 0.35);
+}
+
+.demo-badge {
+    flex: none;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #00d1b2;
+    color: #04211c;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+}
+
+.demo-strip-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: #c9c9c9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.demo-strip-text b {
+    color: #fff;
+}
+
+.demo-strip-text code {
+    background: rgba(255, 255, 255, 0.1);
+    color: #00d1b2;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.demo-tour {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    background: #00d1b2;
+    color: #04211c;
+    font: 700 14px/1 Inter, "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+}
+
+.demo-panel {
+    max-height: min(78vh, 720px);
+    overflow-y: auto;
+    padding: 20px 16px 16px;
+    background: #111;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.6);
+}
+
+.demo-panel > * {
+    max-width: 860px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.demo-panel-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 8px;
+}
+
+.demo-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #00d1b2;
+}
+
+.demo-panel h2 {
+    font-size: 22px;
+    font-weight: 800;
+    color: #fff;
+    margin: 2px 0 4px;
+}
+
+.demo-sub {
+    font-size: 14px;
+    color: #a8a8a8;
+    max-width: 60ch;
+}
+
+.demo-x {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 50%;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+}
+
+.demo-section {
+    margin-top: 18px;
+}
+
+.demo-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-bottom: 8px;
+}
+
+.demo-section h3 {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #fff;
+}
+
+.demo-section-head span {
+    font-size: 12px;
+    color: #00d1b2;
+}
+
+.demo-section ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.demo-section a {
+    display: block;
+    height: 100%;
+    padding: 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    color: #fff;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.demo-section a:hover,
+.demo-section a.is-current {
+    border-color: #00d1b2;
+    background: rgba(0, 209, 178, 0.08);
+}
+
+.demo-section a b {
+    display: block;
+    font-size: 14px;
+}
+
+.demo-section a small {
+    display: block;
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: #a8a8a8;
+}
+
+.demo-reset {
+    display: block;
+    width: 100%;
+    margin-top: 20px;
+    min-height: 44px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 12px;
+    background: transparent;
+    color: #c9c9c9;
+    font: 600 14px/1 Inter, "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+}
+
+.demo-reset:hover {
+    border-color: #ff3860;
+    color: #ff3860;
+}
+
+@media (max-width: 640px) {
+    .demo-hide-sm {
+        display: none;
+    }
+}
+
+/* Receipts print without the banner */
+@media print {
+    .demo-bar,
+    .demo-scrim {
+        display: none !important;
+    }
+}
