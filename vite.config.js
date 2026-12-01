@@ -18,7 +18,7 @@ const spaFallback = () => ({
 // Demo build: every Firebase import is swapped for the in-browser sandbox in
 // src/demo, so no real database or account is ever touched.
 export default defineConfig({
-  // "/" locally; the Pages workflow sets BASE_PATH to "/<repo>/".
+  // "/" locally; `npm run deploy` sets BASE_PATH to "/<repo>/" for GitHub Pages.
   base: process.env.BASE_PATH || '/',
   plugins: [react(), spaFallback()],
   resolve: {
